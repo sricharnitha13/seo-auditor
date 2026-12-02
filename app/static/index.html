@@ -1,5 +1,132 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>AI Marketing Intelligence Assistant</title></head>
-<body><h1>AI Marketing Intelligence Assistant</h1><p>Dashboard implemented in milestone 4.</p></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Marketing Intelligence Assistant</title>
+<style>
+  :root { --ink:#17202a; --muted:#667085; --line:#e4e7ec; --brand:#4f46e5; --ok:#12805c; --bad:#b42318; --warn:#b54708; --bg:#f8f9fc; }
+  * { box-sizing:border-box; } body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:960px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:28px; margin:0 0 6px; } .sub { color:var(--muted); margin:0 0 24px; }
+  form { display:flex; gap:10px; flex-wrap:wrap; background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; }
+  form input[type=url] { flex:1 1 320px; } form input { padding:11px 12px; border:1px solid var(--line); border-radius:9px; font-size:15px; }
+  form input[type=number] { width:110px; } button { padding:11px 20px; border:0; border-radius:9px; background:var(--brand); color:#fff; font-size:15px; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:wait; } label.pages { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:14px; }
+  .error { display:none; margin-top:16px; padding:13px 15px; border-radius:10px; background:#fef3f2; color:var(--bad); border:1px solid #fecdca; }
+  .warning { display:none; margin-top:16px; padding:13px 15px; border-radius:10px; background:#fffaeb; color:var(--warn); border:1px solid #fedf89; }
+  .note { color:var(--muted); font-size:14px; } #loading { display:none; margin-top:18px; color:var(--muted); }
+  #result { display:none; margin-top:24px; } .hero { display:flex; gap:22px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:14px; padding:20px; flex-wrap:wrap; }
+  .ring-wrap { position:relative; width:132px; height:132px; } .ring-wrap svg { transform:rotate(-90deg); }
+  .ring-bg { stroke:#eaecf0; } #ringFg { stroke:var(--brand); transition:stroke-dashoffset .6s ease; }
+  .score-num { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .score-num b { font-size:32px; } .score-num span { color:var(--muted); font-size:12px; }
+  .badge { display:inline-block; padding:4px 11px; border-radius:999px; font-weight:700; background:#eef2ff; color:var(--brand); }
+  .badge.pass { background:#ecfdf3; color:var(--ok); } .badge.fail { background:#fef3f2; color:var(--bad); }
+  h2 { margin:28px 0 12px; font-size:20px; } details.metric { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:10px; }
+  details.metric summary { cursor:pointer; display:flex; justify-content:space-between; gap:12px; align-items:center; font-weight:650; list-style:none; }
+  details.metric pre { white-space:pre-wrap; word-break:break-word; background:var(--bg); border-radius:8px; padding:11px; font-size:12.5px; max-height:280px; overflow:auto; }
+  .action { background:#fff; border:1px solid var(--line); border-left:4px solid var(--brand); border-radius:10px; padding:14px 16px; margin-bottom:10px; }
+  .action h3 { margin:0 0 6px; font-size:16px; } .chips { display:flex; gap:7px; flex-wrap:wrap; margin:7px 0; }
+  .chip { font-size:12px; padding:3px 9px; border-radius:999px; background:#f2f4f7; color:#475467; } .evidence { color:var(--muted); font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Marketing Intelligence Assistant</h1>
+  <p class="sub">Deterministic SEO audit (scored in Python) + prioritized actions from Gemini, grounded only in the audit.</p>
+
+  <form id="auditForm">
+    <input type="url" id="url" placeholder="https://your-saas-site.com" required>
+    <label class="pages">Pages <input type="number" id="maxPages" value="15" min="1" max="30"></label>
+    <button type="submit" id="submitBtn">Run audit</button>
+  </form>
+
+  <div id="loading">Crawling and scoring… this can take a few seconds.</div>
+  <div class="error" id="errorBox"></div>
+  <div class="warning" id="spaWarning"></div>
+
+  <section id="result">
+    <div class="hero">
+      <div class="ring-wrap">
+        <svg width="132" height="132"><circle class="ring-bg" cx="66" cy="66" r="54" fill="none" stroke-width="11"/>
+        <circle id="ringFg" cx="66" cy="66" r="54" fill="none" stroke-width="11" stroke-linecap="round"/></svg>
+        <div class="score-num"><b id="scoreNum">–</b><span>out of 100</span></div>
+      </div>
+      <div>
+        <span class="badge" id="gradeBadge">Grade –</span>
+        <p id="heroMeta" class="note"></p>
+        <p id="llmNote" class="note"></p>
+      </div>
+    </div>
+
+    <h2>SEO metrics</h2>
+    <div id="metrics"></div>
+
+    <h2>What to fix this week</h2>
+    <div id="actions"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const CIRCUMFERENCE = 2 * Math.PI * 54;
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+
+function renderMetric(metric) {
+  const card = el("details", "", "metric");
+  const summary = el("summary");
+  summary.append(el("span", `${metric.name}`), el("span", `${metric.score} / ${metric.max_score}`, metric.passed ? "badge pass" : "badge fail"));
+  const body = el("div");
+  body.append(el("p", metric.summary, "note"), Object.assign(el("pre"), { textContent: JSON.stringify(metric.details, null, 2) }));
+  card.append(summary, body);
+  return card;
+}
+
+function renderAction(action) {
+  const card = el("div", "", "action");
+  card.append(el("h3", `#${action.priority} ${action.title}`));
+  const chips = el("div", "", "chips");
+  chips.append(el("span", `Impact: ${action.impact}`, "chip"), el("span", `Effort: ${action.effort}`, "chip"));
+  card.append(chips, el("p", action.specific_fix_this_week), el("p", `Evidence: ${action.evidence_from_audit}`, "evidence"));
+  return card;
+}
+
+$("auditForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("errorBox").style.display = "none"; $("spaWarning").style.display = "none"; $("result").style.display = "none";
+  $("loading").style.display = "block"; $("submitBtn").disabled = true;
+  try {
+    const response = await fetch("/api/audit", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: $("url").value, max_pages: Number($("maxPages").value || 15) })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
+
+    $("scoreNum").textContent = data.overall_score;
+    $("ringFg").style.strokeDasharray = CIRCUMFERENCE;
+    $("ringFg").style.strokeDashoffset = CIRCUMFERENCE * (1 - data.overall_score / 100); // ring is display-only; score is from the API
+    $("gradeBadge").textContent = `Grade ${data.grade}`;
+    $("heroMeta").textContent = `${data.pages_crawled} page(s) crawled starting at ${data.final_url}`;
+    $("llmNote").textContent = data.llm_available ? "Actions written by Gemini from this audit." : (data.llm_note || "");
+    if (data.spa_warning) { $("spaWarning").textContent = "⚠ " + data.spa_warning; $("spaWarning").style.display = "block"; }
+
+    const metrics = $("metrics"); metrics.replaceChildren(...data.metrics.map(renderMetric));
+    const actions = $("actions"); actions.replaceChildren(...data.llm_actions.map(renderAction));
+    $("result").style.display = "block";
+  } catch (error) {
+    $("errorBox").textContent = error.message; $("errorBox").style.display = "block";
+  } finally {
+    $("loading").style.display = "none"; $("submitBtn").disabled = false;
+  }
+});
+</script>
+</body>
 </html>
