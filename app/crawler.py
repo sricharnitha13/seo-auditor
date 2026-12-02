@@ -10,6 +10,7 @@ Responsibilities (and nothing else):
 It never scores anything: raw pages go to ``analyzer.py`` for that.
 """
 
+import asyncio
 import re
 from collections import deque
 from dataclasses import dataclass, field
@@ -214,10 +215,19 @@ class SiteCrawler:
         for source, target in link_pairs:
             sources_by_target.setdefault(target, []).append(source)
 
+        # Check the not-yet-crawled targets concurrently (max 10 at a time):
+        # real sites link to hundreds of URLs, one-by-one would take minutes.
+        to_check = [target for target in sources_by_target if target not in status_by_url]
+        semaphore = asyncio.Semaphore(10)
+
+        async def check(target: str) -> None:
+            async with semaphore:
+                status_by_url[target] = await check_url_status(client, target)
+
+        await asyncio.gather(*(check(target) for target in to_check))
+
         broken: list[BrokenLink] = []
         for target, sources in sources_by_target.items():
-            if target not in status_by_url:
-                status_by_url[target] = await check_url_status(client, target)
             status = status_by_url[target]
             if status is None or status >= 400:
                 for source in sources:
