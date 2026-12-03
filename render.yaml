@@ -1,0 +1,18 @@
+# Render Blueprint: deploy with "New > Blueprint" on render.com and pick
+# this repo. Render reads this file; the only thing you type in is the
+# GEMINI_API_KEY secret when prompted (sync: false = never stored in git).
+services:
+  - type: web
+    name: seo-auditor-sricharnitha13
+    runtime: python
+    plan: free # upgrade to Starter (~$7/mo) to stop the service sleeping
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.15"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
